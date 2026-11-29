@@ -3,7 +3,7 @@ import AppKit
 import WebKit
 import UserNotifications
 
-let APP_NAME = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "AI Code Terminal Chat"
+let APP_NAME = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "AI Terminal Chat"
 // 서버 파일(server.mjs, index.html)은 앱 안 Resources에 들어 있다.
 let SERVER = Bundle.main.resourceURL!.appendingPathComponent("server.mjs").path
 let URL_STR = "http://localhost:4321"

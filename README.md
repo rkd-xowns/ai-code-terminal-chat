@@ -1,4 +1,4 @@
-# AI Code Terminal Chat
+# AI Terminal Chat
 
 터미널용 Claude Code(`claude -p`)를 채팅 화면으로 쓰는 맥 앱입니다. 개발자용입니다.
 A small macOS chat window for the Claude Code CLI. For developers.
@@ -19,14 +19,10 @@ A small macOS chat window for the Claude Code CLI. For developers.
 - [Claude Code](https://docs.anthropic.com/en/docs/claude-code) 설치 후 터미널에서 `claude`로 한 번 로그인 (내 Claude 요금제/계정을 그대로 씀)
 
 ## 설치
-1. [최신 릴리스](https://github.com/rkd-xowns/ai-code-terminal-chat/releases/latest)에서 `AI-Code-Terminal-Chat.zip`을 받아 풀고, 앱을 `응용 프로그램` 폴더로 옮깁니다.
-2. Apple 공증을 받지 않은 앱이라 처음엔 바로 안 열립니다. 앱을 **오른쪽 클릭 → 열기**를 누르거나, 터미널에서:
-   ```bash
-   xattr -dr com.apple.quarantine "/Applications/AI Code Terminal Chat.app"
-   ```
-3. 메뉴 **AI Code Terminal Chat → 설정…**(⌘,)의 '바꾸기…'나 **작업 폴더 바꾸기…**에서 프로젝트들이 들어 있는 폴더를 고릅니다. 처음엔 `~/dev`가 있으면 그것, 없으면 홈 폴더입니다.
+1. [최신 릴리스](https://github.com/rkd-xowns/ai-code-terminal-chat/releases/latest)에서 `AI-Terminal-Chat.zip`을 받아 풀고, 앱을 `응용 프로그램` 폴더로 옮깁니다. Apple 공증을 받은 앱이라 바로 열립니다.
+2. 메뉴 **AI Terminal Chat → 설정…**(⌘,)의 '바꾸기…'나 **작업 폴더 바꾸기…**에서 프로젝트들이 들어 있는 폴더를 고릅니다. 처음엔 `~/dev`가 있으면 그것, 없으면 홈 폴더입니다.
 
-4. (선택) 같이 들어 있는 `CLAUDE.example.md`를 `~/.claude/CLAUDE.md`로 복사해 고쳐 쓰면 말투·작업 규칙이 모든 대화에 적용됩니다. 개인정보와 비밀 값은 적지 마세요.
+3. (선택) 같이 들어 있는 `CLAUDE.example.md`를 `~/.claude/CLAUDE.md`로 복사해 고쳐 쓰면 말투·작업 규칙이 모든 대화에 적용됩니다. 개인정보와 비밀 값은 적지 마세요.
 
 ## 골라 쓰는 기능 (준비가 좀 필요함, 안 써도 앱은 그대로 돎)
 따로 깔거나 적어 넣어야 켜지는 기능입니다. 귀찮으면 건너뛰세요. 준비하지 않으면 그냥 꺼져 있고, 다른 기능에는 영향이 없습니다.

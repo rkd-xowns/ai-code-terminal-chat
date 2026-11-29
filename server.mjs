@@ -326,6 +326,8 @@ function plugins() {
   const mine = [];
   for (const [id, entries] of Object.entries(installedPlugins())) {
     for (const e of entries) {
+      // 전체(user)로 깔린 걸 폴더(local)에 또 깔면 기록이 두 줄이 됨 → 한 번만 보여 줌
+      if (e.scope === 'local' && entries.some(x => x.scope === 'user')) continue;
       const meta = readJson(path.join(e.installPath, '.claude-plugin/plugin.json'));
       const project = e.scope === 'project' ? path.basename(e.projectPath) : null;
       // 폴더마다 실제로 켜졌는지: 내 컴퓨터 설정 > 프로젝트 설정 > 전체 설정
