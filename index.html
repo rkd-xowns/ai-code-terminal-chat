@@ -1,0 +1,873 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude 채팅 (터미널)</title>
+<style>
+  /* 테마: 설정의 라이트·다크·시스템. data-theme이 없으면 맥 설정을 따름 */
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#faf9f7, #1c1b19); --panel: light-dark(#f1efeb, #242320); --line: light-dark(#e2ded7, #34322e);
+    --text: light-dark(#1f1e1c, #ebe8e2); --dim: light-dark(#77726a, #9a958c); --me: light-dark(#e9e4db, #2f2d29);
+    --accent: light-dark(#c2603c, #e07a52); --code: light-dark(#f3f1ed, #2a2926); --warn: light-dark(#a1521a, #e0a06a);
+  }
+  :root[data-theme=light] { color-scheme: light; }
+  :root[data-theme=dark] { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; display: flex; background: var(--bg); color: var(--text);
+         font: 15px/1.6 -apple-system, "Apple SD Gothic Neo", sans-serif; }
+  aside { width: 232px; flex: none; background: var(--panel); border-right: 1px solid var(--line);
+          display: flex; flex-direction: column; padding: 12px; gap: 8px; }
+  button.new.light { background: none; color: var(--accent); border: 1px solid var(--accent); }
+  header label[hidden] { display: none; }
+  aside h1 { font-size: 14px; margin: 4px 4px 8px; color: var(--dim); font-weight: 600; }
+  #chats { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 2px; }
+  .chat { padding: 8px 10px; border-radius: 8px; cursor: pointer; white-space: nowrap;
+          overflow: hidden; text-overflow: ellipsis; font-size: 14px; border: 0; background: none;
+          color: inherit; text-align: left; font: inherit; }
+  .chat:hover { background: var(--line); }
+  .row { display: flex; align-items: center; border-radius: 8px; }
+  .row .chat { flex: 1; min-width: 0; }
+  .x { border: 0; background: none; color: var(--dim); cursor: pointer; width: 24px; height: 24px;
+       border-radius: 6px; font-size: 14px; opacity: 0; flex: none; }
+  .row:hover .x, .group:hover .x, .x:focus { opacity: 1; }
+  .x:hover { background: var(--line); color: var(--text); }
+  .chat.on { background: var(--me); font-weight: 600; }
+  .chat.run::before { content: '● '; color: var(--accent); animation: blink 1.2s infinite; }
+  .group { display: flex; justify-content: space-between; align-items: center; font-size: 12px;
+           color: var(--dim); font-weight: 600; padding: 14px 6px 4px 10px; }
+  .group:first-child { padding-top: 4px; }
+  .group button { border: 0; background: none; color: var(--dim); font-size: 16px; cursor: pointer;
+                  width: 24px; height: 24px; border-radius: 6px; }
+  .group button:hover { background: var(--line); color: var(--text); }
+  button.new { background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 9px;
+               font: inherit; font-weight: 600; cursor: pointer; }
+  main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  header { display: flex; gap: 8px 14px; padding: 10px 16px; border-bottom: 1px solid var(--line);
+           align-items: center; flex-wrap: wrap; min-height: 50px; }
+  header .checks { display: flex; gap: 14px; } /* 두 스위치는 같이 줄바꿈 */
+  header .checks[hidden] { display: none; }
+  .more { border: 0; background: none; color: var(--dim); font-size: 20px; line-height: 1; width: 28px; height: 26px; border-radius: 6px; cursor: pointer; }
+  .more:hover { background: var(--line); color: var(--text); }
+  .more[aria-expanded=true] { transform: rotate(180deg); }
+  #folder { max-width: 140px; } #mode { max-width: 170px; } #model, #pt { width: 112px; } /* 모델·ponytail 너비 같게 */
+  header label { font-size: 12px; color: var(--dim); display: flex; gap: 6px; align-items: center; }
+  input[type=checkbox] { accent-color: var(--accent); width: 15px; height: 15px; }
+  /* 칸 높이를 버튼과 맞춤 */
+  select { font: inherit; font-size: 13px; height: 26px; padding: 0 4px; border-radius: 8px; max-width: 200px;
+           border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  #log { flex: 1; overflow: auto; padding: 24px max(16px, calc(50% - 380px)); }
+  .msg { margin: 0 0 18px; word-wrap: break-word; }
+  .msg.me { background: var(--me); padding: 10px 14px; border-radius: 12px; margin-left: 15%;
+            white-space: pre-wrap; }
+  .msg.ai p { margin: 0 0 10px; }
+  .msg.ai pre { background: var(--code); padding: 10px 12px; border-radius: 8px; overflow: auto;
+                font-size: 13px; }
+  .msg.ai code { background: var(--code); padding: 1px 4px; border-radius: 4px; font-size: 13px; }
+  .msg.ai pre code { padding: 0; background: none; }
+  .tool { font: 12px ui-monospace, monospace; color: var(--dim); margin: -8px 0 12px;
+          white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .meta { font-size: 12px; color: var(--dim); margin: -8px 0 22px; }
+  .warn { color: var(--warn); font-size: 13px; margin: -6px 0 16px; white-space: pre-wrap; }
+  .empty { color: var(--dim); text-align: center; margin-top: 20vh; }
+  form { display: flex; gap: 8px; padding: 8px max(16px, calc(50% - 380px)) 18px; position: relative; }
+  #cmds { position: absolute; bottom: 100%; left: max(16px, calc(50% - 380px)); margin: 0; padding: 4px;
+          list-style: none; background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+          box-shadow: 0 4px 16px rgba(0,0,0,.12); min-width: 260px; max-height: 280px; overflow: auto; }
+  #cmds li { padding: 6px 10px; border-radius: 6px; cursor: pointer; font-size: 14px; }
+  #cmds li.on, #cmds li:hover { background: var(--me); }
+  textarea { flex: 1; resize: none; font: inherit; padding: 10px 12px; border-radius: 12px;
+             border: 1px solid var(--line); background: var(--panel); color: var(--text);
+             min-height: 46px; max-height: 40vh; }
+  textarea:focus, select:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  form button { border: 0; border-radius: 12px; padding: 0 18px; font: inherit; font-weight: 600;
+                background: var(--accent); color: #fff; cursor: pointer; }
+  form button.stop { background: var(--dim); }
+  .perm { border: 2px solid var(--accent); border-radius: 12px; padding: 12px 14px; margin: 0 0 18px; background: var(--panel); }
+  .perm b { display: block; margin-bottom: 4px; }
+  .perm pre { background: var(--code); padding: 8px 10px; border-radius: 8px; white-space: pre-wrap; word-break: break-all;
+              font-size: 13px; margin: 6px 0 10px; max-height: 240px; overflow: auto; }
+  .perm .why { font-size: 13px; color: var(--dim); }
+  .perm .btns { display: flex; gap: 8px; flex-wrap: wrap; }
+  .perm button { border: 1px solid var(--line); background: var(--bg); color: var(--text); border-radius: 8px;
+                 padding: 6px 14px; font: inherit; font-size: 14px; cursor: pointer; }
+  .perm button.yes { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .wrapbtn { margin-left: auto; border: 1px solid var(--accent); color: var(--accent); background: none;
+             border-radius: 8px; height: 26px; padding: 0 12px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .wrapbtn:disabled { opacity: .5; cursor: default; }
+  #note { width: 0; padding: 0; gap: 0; border-right: 0; overflow: hidden; /* 사이드바 aside 스타일 덮어씀 */
+          transition: width .2s ease; }
+  #note.open { width: 375px; border-left: 1px solid var(--line); }
+  #note .dlg { background: none; padding: 12px 14px 8px; min-width: 347px; }
+  #noteScope { margin: 0 8px 0 auto; max-width: 200px; }
+  #noteText { flex: 1; margin: 0 14px 14px; min-width: 319px; max-height: none; background: var(--bg); }
+  .wrap { border-left: 3px solid var(--accent); background: var(--panel); padding: 10px 14px;
+          border-radius: 0 8px 8px 0; margin: 0 0 18px; white-space: pre-wrap; font-size: 14px; }
+  .wrap b { display: block; margin-bottom: 4px; }
+  #hint { margin: 0 max(16px, calc(50% - 380px)); padding: 10px 14px; border-radius: 10px;
+          background: var(--me); font-size: 13px; display: flex; gap: 10px; align-items: center; }
+  #hint[hidden] { display: none; }
+  #hint span { flex: 1; }
+  #mark { position: fixed; right: 10px; bottom: 3px; font-size: 10px; color: var(--dim); opacity: .5; pointer-events: none; user-select: none; }
+  #tip { position: fixed; z-index: 10; max-width: 360px; padding: 8px 10px; border-radius: 8px; font-size: 13px; line-height: 1.5;
+         background: var(--text); color: var(--bg); white-space: pre-wrap; word-break: break-word; pointer-events: none;
+         box-shadow: 0 4px 16px rgba(0,0,0,.2); }
+  #tip[hidden] { display: none; }
+  #busy { margin: 0 max(16px, calc(50% - 380px)); padding: 6px 2px 0; font-size: 13px; color: var(--dim);
+          white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #busy::before { content: '●'; color: var(--accent); margin-right: 6px; animation: blink 1.2s infinite; }
+  #busy.quiet::before { color: #c9a227; }
+  @keyframes blink { 50% { opacity: .25; } }
+  @media (prefers-reduced-motion: reduce) { #busy::before { animation: none; } }
+  #usage { border-top: 1px solid var(--line); padding: 10px 4px 2px; font-size: 12px; color: var(--dim);
+           cursor: pointer; background: none; border-left: 0; border-right: 0; border-bottom: 0;
+           text-align: left; font-family: inherit; }
+  button.side { background: none; border: 0; color: var(--dim); font: inherit; font-size: 13px;
+                text-align: left; padding: 6px 10px; border-radius: 8px; cursor: pointer; }
+  button.side:hover { background: var(--line); color: var(--text); }
+  dialog { border: 1px solid var(--line); border-radius: 14px; background: var(--bg); color: var(--text);
+           width: min(640px, 90vw); max-height: 80vh; padding: 0 20px 16px; }
+  #tokBody .bars { display: flex; gap: 6px; align-items: flex-end; height: 90px; margin: 6px 0 2px; }
+  #tokBody .bars div { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; font-size: 10px; color: var(--dim); }
+  #tokBody .bars i { display: block; width: 100%; background: var(--accent); border-radius: 3px 3px 0 0; min-height: 1px; }
+  #tokBody .bars.hours { gap: 2px; }
+  #tokBody .bars.hours div { font-size: 9px; }
+  #tokBody .msg { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+  #tokTip { position: fixed; z-index: 10; max-width: 360px; padding: 6px 9px; border-radius: 8px; font-size: 12px; line-height: 1.5;
+            background: var(--text); color: var(--bg); white-space: pre-wrap; word-break: break-word; pointer-events: none; }
+  #tokTip[hidden] { display: none; }
+  #setBody section { border-bottom: 1px solid var(--line); padding: 10px 0; }
+  #setBody h4 { margin: 0 0 6px; font-size: 13px; }
+  #setBody .row { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+  #setBody .row code { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #setBody .ok { color: #3a9a5b; } #setBody .bad { color: var(--warn); }
+  #tokBody table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  #tokBody td, #tokBody th { padding: 3px 6px; text-align: right; border-bottom: 1px solid var(--line); font-weight: normal; }
+  #tokBody td:first-child, #tokBody th:first-child { text-align: left; }
+  #tokBody th { color: var(--dim); font-size: 12px; }
+  #tokBody ul { margin: 4px 0; padding-left: 18px; font-size: 13px; }
+  dialog::backdrop { background: rgba(0,0,0,.3); }
+  .dlg { display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0;
+         background: var(--bg); padding: 16px 0 8px; }
+  .dlg button { border: 0; background: none; color: var(--dim); font-size: 16px; cursor: pointer; }
+  .note { font-size: 12px; color: var(--dim); margin: 0 0 12px; }
+  .plug { border-top: 1px solid var(--line); padding: 10px 0; }
+  .plug .top { display: flex; gap: 8px; align-items: baseline; }
+  .plug .top strong { font-size: 15px; }
+  .plug .tag { font-size: 11px; padding: 1px 7px; border-radius: 10px; background: var(--line); color: var(--dim); }
+  .plug .tag.on { background: var(--accent); color: #fff; }
+  .plug p { margin: 4px 0 0; font-size: 13px; color: var(--dim); }
+  .plug .top .sp { flex: 1; }
+  .plug .act { border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 8px;
+               padding: 3px 10px; font: inherit; font-size: 12px; cursor: pointer; }
+  .plug .act.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .plug .act.link { border: 0; background: none; color: var(--dim); text-decoration: underline; }
+  .scope { font-size: 13px; display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+  dialog h4 { margin: 18px 0 4px; font-size: 14px; }
+  #mcpLabel input, #agentsLabel input { margin: 0; }
+  #usage .row { display: flex; justify-content: space-between; margin-top: 6px; color: var(--text); }
+  #usage .bar { height: 5px; border-radius: 3px; background: var(--line); margin-top: 3px; overflow: hidden; }
+  #usage .bar i { display: block; height: 100%; background: var(--accent); }
+  #usage .bar i.hot { background: #c0392b; }
+  #usage small { display: block; font-size: 11px; margin-top: 2px; }
+</style>
+</head>
+<body>
+<aside>
+  <h1>Claude 채팅 · 터미널 모드</h1>
+  <button class="new" id="newBtn">+ 새 대화</button>
+  <button class="new light" id="lightBtn" title="코딩 도구 없이 일반 대화만. 기본 토큰이 약 20분의 1(약 1,800). 프로젝트와 상관없는 질문, 또는 필요한 내용을 직접 붙여넣는 경우에만 쓰세요.">+ 가벼운 대화</button>
+  <nav id="chats" aria-label="대화 목록"></nav>
+  <div id="tip" role="tooltip" hidden></div>
+  <div id="mark" aria-hidden="true">rkd-xowns</div>
+  <button id="closedBtn" class="side" hidden></button>
+  <button id="pluginsBtn" class="side">플러그인 보기</button>
+  <button id="usage" title="눌러서 새로고침">사용 한도 불러오는 중…</button>
+</aside>
+<dialog id="plugins">
+  <header class="dlg"><strong>플러그인 (터미널 claude)</strong><button id="pluginsClose" aria-label="닫기">✕</button></header>
+  <p class="note">2026-11-28 측정(한 턴 입력 기준): ponytail 약 1,300~3,200 토큰(훅·스킬), 나머지 플러그인은 각 100 토큰 이하. 단 ponytail은 답을 26~44% 줄여서 대화가 이어지면 오히려 싸요.
+    폴더 대화는 쓰지 않는 도구를 빼서 기본 약 2만 5천 토큰이에요. 가벼운 대화는 약 1,800 토큰.<br>
+    바꾼 설정은 이 앱·터미널·데스크톱 앱의 다음 대화부터 적용돼요.</p>
+  <label class="scope">적용할 폴더 <select id="pluginScope"></select></label>
+  <div id="pluginList"></div>
+  <h4>데스크톱 앱에서 받은 플러그인 <span class="note">(보기만. 켜고 끄기는 데스크톱 앱 설정에서)</span></h4>
+  <div id="desktopList"></div>
+</dialog>
+<dialog id="settings">
+  <header class="dlg"><strong>설정</strong><button id="settingsClose" aria-label="닫기">✕</button></header>
+  <div id="setBody">
+    <section><h4>화면</h4>
+      <label class="row">테마 <select id="theme"><option value="">시스템 따름</option><option value="light">라이트</option><option value="dark">다크</option></select></label></section>
+    <section><h4>개발 폴더</h4>
+      <div class="row"><code id="setRoot">…</code><button id="setRootBtn">바꾸기…</button></div>
+      <p class="note" id="setRootNote">이 안의 폴더들이 대화 폴더 목록이 돼요. 바꾸면 서버가 다시 켜져요.</p></section>
+    <section id="setImsgBox" hidden><h4>폰 알림(아이메시지)</h4>
+      <label class="row"><input type="checkbox" id="setImsgOn"> 맥 알림이 뜰 때 폰으로도 보내기</label>
+      <div class="row"><input id="setImsgTo" placeholder="+8210… 또는 애플 계정 메일" size="28"> <button id="setImsgSave">저장</button></div>
+      <p class="note" id="setImsgNote">맥이 켜져 있고 앱이 떠 있을 때만 가요. 처음 보낼 때 맥이 메시지 앱 제어 허락을 물어요.</p></section>
+    <section><h4>로그인 계정</h4><div id="setAccount" class="row">불러오는 중…</div>
+      <p class="note">계정을 바꾸려면 터미널에서 <code>claude auth logout</code> 후 <code>claude auth login</code>.</p></section>
+    <section><h4>외부 연결(MCP)</h4><div id="setMcp">불러오는 중… (연결 확인에 몇 초 걸림)</div>
+      <p class="note">대화에서 쓰려면 위쪽 ▸ 의 외부 연결 스위치를 켜요(폴더마다 기억). 추가·삭제는 <code>claude mcp add/remove</code> 또는 claude.ai 설정.</p></section>
+  </div>
+</dialog>
+<dialog id="tokens">
+  <header class="dlg"><strong>토큰 사용량</strong><button id="tokensClose" aria-label="닫기">✕</button></header>
+  <div id="tokBody">불러오는 중…</div>
+  <div id="tokTip" role="tooltip" hidden></div>
+</dialog>
+<main>
+  <header>
+    <label>폴더 <select id="folder"></select></label>
+    <label>모델 <select id="model">
+      <option value="claude-opus-5-5">Opus 5.5</option>
+      <option value="claude-sonnet-5-5">Sonnet 5.5</option>
+      <option value="claude-haiku-5-5">Haiku 5.5</option>
+    </select></label>
+    <label>허락 <select id="mode">
+      <option value="auto">알아서 함 (위험한 건 막음)</option>
+      <option value="default">물어보고 함</option>
+      <option value="acceptEdits">파일 고치기는 바로 함</option>
+      <option value="plan">계획만 세우기</option>
+    </select></label>
+    <label id="ptLabel" title="ponytail 레벨. 새 대화를 시작할 때 정해지고, 대화 중에는 못 바꿔요. 끄면 규칙 안내(약 1~2천 토큰)가 빠져요.">ponytail <select id="pt">
+      <option value="full">full</option>
+      <option value="lite">lite</option>
+      <option value="ultra">ultra</option>
+      <option value="off">끔</option>
+    </select></label>
+    <button type="button" id="moreBtn" class="more" aria-expanded="false" title="외부 연결(MCP)·에이전트 스위치">▸</button>
+    <span class="checks" id="checks" hidden>
+    <label id="mcpLabel" title="Supabase, Claude Docs, Figma 같은 외부 연결. 필요할 때만 불러와서 켜 둬도 토큰이 거의 안 늘어요(2026-11-28 측정).">
+      <input type="checkbox" id="mcp"> 외부 연결(MCP)</label>
+    <label id="agentsLabel" title="다른 작업자(에이전트)를 불러 여러 파일을 넓게 뒤지는 도구. 켜면 기본 토큰이 늘어요. 바꾸면 다음 질문부터 적용돼요.">
+      <input type="checkbox" id="agents"> 에이전트</label>
+    </span>
+    <button id="wrapBtn" class="wrapbtn" hidden title="이 대화에서 한 일을 폴더의 CLAUDE.md '현재 상황'에 정리해 둬요">정리하고 끝내기</button>
+  </header>
+  <div id="log" aria-live="polite"></div>
+  <div id="busy" hidden></div>
+  <div id="hint" hidden><span></span><button class="wrapbtn" id="hintBtn">정리하고 끝내기</button></div>
+  <form id="form">
+    <ul id="cmds" role="listbox" aria-label="/ 명령" hidden></ul>
+    <textarea id="input" rows="1" placeholder="메시지 (Enter 보내기, Shift+Enter 줄바꿈)" aria-label="메시지"></textarea>
+    <button id="send" type="submit">보내기</button>
+  </form>
+</main>
+<!-- 노트: 이 화면 저장소에만 두고 claude에는 안 보냄(토큰 0) -->
+<aside id="note" aria-label="노트" inert>
+  <div class="dlg"><strong>노트</strong><select id="noteScope" aria-label="어느 노트"></select><button id="noteClose" aria-label="닫기">✕</button></div>
+  <textarea id="noteText" aria-label="노트" placeholder="자유롭게 적어 두세요. 자동 저장돼요. Claude는 안 읽어요."></textarea>
+</aside>
+<script>
+const $ = id => document.getElementById(id);
+const store = JSON.parse(localStorage.getItem('claude-chat') || '{"chats":[]}');
+let current = null;
+// 대화마다 따로 도는 요청 상태 (저장 안 함): { aborter, t0, lastEv, nowDoing, perms }
+const runs = new Map();
+const save = () => localStorage.setItem('claude-chat', JSON.stringify(store));
+// 하나만 닫은 대화는 하루 뒤 지움. 폴더째 닫은 건 안 지움 (Claude 쪽 기록 파일은 남음)
+const DAY = 864e5;
+store.chats.forEach(c => { if (c.closed === true) c.closed = Date.now(); }); // 예전 판은 닫은 시각이 없음
+store.chats = store.chats.filter(c => !c.closed || c.closedFolder || Date.now() - c.closed < DAY);
+save();
+
+const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// shortcut: 코드 블록·굵게·인라인 코드·제목만 처리. 표는 글자 그대로 보인다.
+function md(src) {
+  return src.split(/```[^\n]*\n?/).map((part, i) => {
+    if (i % 2) return `<pre><code>${esc(part)}</code></pre>`;
+    return esc(part).split(/\n{2,}/).map(p => '<p>' + p
+      .replace(/^#{1,6} (.*)$/gm, '<strong>$1</strong>')
+      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+      .replace(/`([^`]+)`/g, '<code>$1</code>')
+      .replace(/\n/g, '<br>') + '</p>').join('');
+  }).join('');
+}
+
+function renderItem(it) {
+  const d = document.createElement('div');
+  if (it.k === 'me') { d.className = 'msg me'; d.textContent = it.text; }
+  else if (it.k === 'ai') { d.className = 'msg ai'; d.innerHTML = md(it.text); }
+  else if (it.k === 'tool') { d.className = 'tool'; d.textContent = '▸ ' + it.text; d.title = it.text; }
+  else if (it.k === 'meta') { d.className = 'meta'; d.textContent = it.text; }
+  else if (it.k === 'wrap') { d.className = 'wrap'; d.innerHTML = `<b>${esc(it.title)}</b>`; d.append(it.text); }
+  else { d.className = 'warn'; d.textContent = it.text; }
+  $('log').append(d);
+  $('log').scrollTop = $('log').scrollHeight;
+}
+
+function add(it, chat = current) { chat.items.push(it); save(); if (chat === current) renderItem(it); }
+
+function show(chat) {
+  current = chat;
+  $('log').innerHTML = '';
+  if (!chat.items.length) $('log').innerHTML = '<p class="empty">무엇을 도와드릴까요?</p>';
+  chat.items.forEach(renderItem);
+  runs.get(chat)?.perms.forEach(ev => renderPerm(chat, ev));
+  if (!chat.light) $('folder').value = chat.folder;
+  if ($('note').classList.contains('open')) noteFollow(); // 대화를 옮기면 노트도 그 폴더로
+  $('folder').disabled = !!chat.sessionId; // 대화 중간에 폴더를 바꾸면 이어가기가 안 된다
+  // 가벼운 대화는 폴더·허락이 상관없다
+  $('folder').parentElement.hidden = $('mode').parentElement.hidden = $('mcpLabel').hidden = $('agentsLabel').hidden = $('moreBtn').hidden = $('ptLabel').hidden = !!chat.light;
+  $('pt').value = chat.ponytail ?? store.ponytail ?? 'full';
+  $('mcp').checked = chat.mcp ?? store.mcpByFolder?.[chat.folder] ?? false;
+  $('agents').checked = chat.agents ?? store.agentsByFolder?.[chat.folder] ?? false;
+  if (!chat.items.length && chat.light)
+    $('log').innerHTML = '<p class="empty">가벼운 대화: 코딩 도구 없이 이야기만 함. 웹 검색은 됨.<br>'
+      + '프로젝트 파일을 못 읽어서 프로젝트 질문은 이해 못 함.<br>'
+      + '프로젝트와 상관없는 질문, 또는 필요한 내용을 직접 붙여넣는 경우에만 쓰세요.</p>';
+  renderList();
+  controls(); busyTick();
+  loadInfo();
+}
+
+// 폴더마다 쓸 수 있는 / 명령과 ponytail이 켜졌는지 (서버가 토큰 없이 알아 옴)
+const info = {};
+async function loadInfo() {
+  const chat = current;
+  if (chat.light) return;
+  const f = chat.folder;
+  applyInfo();
+  if (!info[f]) try { info[f] = await (await fetch('/info?folder=' + encodeURIComponent(f))).json(); } catch { return; }
+  if (current === chat) applyInfo();
+}
+function applyInfo() {
+  const off = info[current.folder]?.ponytail === false;
+  $('pt').disabled = !!current.sessionId || off;
+  $('ptLabel').style.opacity = off ? .5 : '';
+  $('ptLabel').title = off ? 'ponytail 플러그인이 꺼져 있어요. 플러그인 보기에서 켜면 쓸 수 있어요.'
+    : 'ponytail 레벨. 새 대화를 시작할 때 정해지고, 대화 중에는 못 바꿔요. 끄면 규칙 안내(약 1~2천 토큰)가 빠져요.';
+}
+
+// / 를 치면 명령 목록을 띄운다
+let cmdIdx = 0;
+function updateCmds() {
+  const m = /^\/(\S*)$/.exec($('input').value);
+  const all = current.light ? [] : info[current.folder]?.commands || [];
+  const q = m?.[1].toLowerCase() ?? '';
+  // 목록을 새로 열 때 설명만 다시 받음(새 플러그인 설명의 번역이 끝났으면 앱을 다시 켜지 않아도 한국어로 바뀜)
+  if (m && $('cmds').hidden && info[current.folder] && Date.now() - (info[current.folder].at || 0) > 30000) {
+    const f = current.folder; info[f].at = Date.now();
+    fetch('/info?folder=' + encodeURIComponent(f)).then(r => r.json()).then(j => { info[f].desc = j.desc; }).catch(() => {});
+  }
+  const list = m ? [...all.filter(c => c.startsWith(q)), ...all.filter(c => !c.startsWith(q) && c.includes(q))] : [];
+  $('cmds').hidden = !list.length;
+  cmdIdx = Math.min(cmdIdx, Math.max(list.length - 1, 0));
+  const desc = info[current.folder]?.desc || {};
+  $('cmds').innerHTML = list.map((c, i) => `<li role="option" data-c="${esc(c)}" data-d="${esc(desc[c] || '')}" class="${i === cmdIdx ? 'on' : ''}" aria-selected="${i === cmdIdx}">/${esc(c)}</li>`).join('');
+  $('cmds').querySelector('.on')?.scrollIntoView({ block: 'nearest' });
+  cmdTip($('cmds').hidden ? null : $('cmds').querySelector('.on'));
+}
+function pickCmd(c) {
+  $('input').value = '/' + c + ' ';
+  $('cmds').hidden = true; $('tip').hidden = true;
+  $('input').focus();
+}
+// / 명령 설명 말풍선: 마우스를 올린 줄이나 화살표로 고른 줄의 설명을 목록 오른쪽에 띄움
+function cmdTip(li) {
+  const t = $('tip');
+  if (!li?.dataset.d) { t.hidden = true; return; }
+  const r = li.getBoundingClientRect(), box = $('cmds').getBoundingClientRect();
+  t.textContent = li.dataset.d; t.hidden = false;
+  t.style.left = Math.min(box.right + 8, innerWidth - t.offsetWidth - 8) + 'px';
+  t.style.top = Math.max(8, Math.min(r.top, innerHeight - t.offsetHeight - 8)) + 'px';
+}
+$('cmds').onmouseover = e => cmdTip(e.target.closest('li'));
+$('cmds').onmouseleave = () => cmdTip($('cmds').querySelector('.on'));
+$('cmds').onmousedown = e => { const li = e.target.closest('li'); if (li) { e.preventDefault(); pickCmd(li.dataset.c); } };
+
+const LONG = 50000; // 입력이 이만큼 넘으면 정리를 권한다
+let wrapping = false;
+function controls() {
+  const c = current, busy = runs.has(c) || wrapping;
+  const canWrap = !!c.sessionId && c.folder !== '.' && !c.light;
+  $('send').textContent = runs.has(c) ? '멈춤' : '보내기'; $('send').className = runs.has(c) ? 'stop' : '';
+  $('wrapBtn').hidden = !canWrap;
+  $('wrapBtn').disabled = $('hintBtn').disabled = busy;
+  $('wrapBtn').textContent = wrapping ? '정리하는 중…' : c.done ? '다시 정리하기' : '정리하고 끝내기';
+  $('hint').hidden = !(canWrap && !c.done && (c.lastInput || 0) > LONG);
+  $('hint').querySelector('span').textContent =
+    `대화가 길어졌어요 (입력 ${(c.lastInput || 0).toLocaleString()} 토큰). 매번 이만큼 다시 읽어요. 정리하고 새 대화로 시작하면 아낄 수 있어요.`;
+}
+
+async function wrapUp() {
+  const chat = current;
+  if (wrapping || runs.has(chat) || !chat.sessionId) return;
+  wrapping = true; controls();
+  try {
+    const res = await fetch('/wrap', { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId: chat.sessionId, folder: chat.folder, model: chat.model || $('model').value }) });
+    const r = await res.json();
+    if (!res.ok) throw new Error(r.error);
+    chat.done = true;
+    add({ k: 'wrap', title: `${r.file} 의 '현재 상황'에 정리했어요 ($${(r.cost || 0).toFixed(3)})`, text: r.summary }, chat);
+    add({ k: 'meta', text: '이 폴더에서 새 대화를 열면 위 정리를 읽고 시작해요. 왼쪽 폴더 이름 옆 + 를 누르세요.' }, chat);
+  } catch (e) {
+    add({ k: 'warn', text: '정리 실패: ' + e.message }, chat);
+  } finally {
+    wrapping = false; show(chat);
+  }
+}
+
+// 사용 한도: 처음엔 /usage(토큰 안 씀)로, 그 뒤엔 대화할 때 오는 값으로 바꾼다
+let usageState = {};
+function renderUsage() {
+  const row = (label, u) => !u ? '' : `<div class="row"><span>${label}</span><span>${u.pct}%</span></div>
+    <div class="bar"><i class="${u.pct >= 80 ? 'hot' : ''}" style="width:${Math.min(u.pct, 100)}%"></i></div>
+    <small>${esc(u.resets)} 초기화</small>`;
+  $('usage').innerHTML = (usageState.session || usageState.week)
+    ? '사용 한도 (Pro)' + row('5시간', usageState.session) + row('이번 주', usageState.week)
+    : esc(usageState.error || '사용 한도 불러오는 중…');
+}
+async function loadUsage() {
+  $('usage').textContent = '사용 한도 불러오는 중…';
+  try { const r = await (await fetch('/usage')).json(); usageState = r.error ? { error: '한도를 못 읽었어요 (눌러서 다시)' } : r; }
+  catch { usageState = { error: '한도를 못 읽었어요 (눌러서 다시)' }; }
+  renderUsage();
+  watchReset();
+}
+// 한도가 초기화되는 시각에 알림을 띄우고 새 값을 읽는다 (토큰 안 씀)
+const resetTimers = {};
+function watchReset() {
+  for (const [key, label] of [['session', '5시간'], ['week', '이번 주']]) {
+    const at = usageState[key]?.at;
+    if (!at || resetTimers[key]?.at === at) continue;
+    clearTimeout(resetTimers[key]?.id);
+    // setTimeout은 약 24.8일까지만 됨. 주간 한도는 7일이라 충분함
+    resetTimers[key] = { at, id: setTimeout(() => {
+      notify('사용 한도가 초기화됐어요', `${label} 한도를 다시 쓸 수 있어요`, true);
+      delete resetTimers[key];
+      setTimeout(loadUsage, 60e3); // 서버 쪽이 바뀔 시간을 줌
+    }, Math.max(0, at - Date.now()) + 5e3) };
+  }
+}
+const when = sec => new Date(sec * 1000).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', weekday: 'short', hour: 'numeric', minute: '2-digit' });
+function fromEvent(info) {
+  const w = info?.unifiedWindows;
+  if (!w) return;
+  const conv = x => x && { pct: Math.round(x.utilization * 100), resets: when(x.resetsAt), at: x.resetsAt * 1000 };
+  usageState = { session: conv(w.five_hour) || usageState.session, week: conv(w.seven_day) || usageState.week };
+  renderUsage();
+  watchReset();
+}
+
+const LIGHT = '~light'; // 가벼운 대화 묶음 이름 (실제 폴더 아님)
+const folderName = f => f === LIGHT ? '가벼운 대화' : f === '.' ? 'dev' : f;
+
+// 데스크톱 앱처럼 폴더별로 묶는다. 최근에 쓴 대화가 있는 폴더가 위로 온다.
+let showClosed = false; // true면 닫은 대화만 보여 주고, 누르면 다시 연다
+function renderList() {
+  $('chats').innerHTML = '';
+  const nClosed = store.chats.filter(c => c.closed).length;
+  if (!nClosed) showClosed = false;
+  $('closedBtn').hidden = !nClosed;
+  $('closedBtn').textContent = showClosed ? '← 대화 목록으로' : `닫은 대화 (${nClosed})`;
+  const groups = new Map();
+  for (const c of store.chats.filter(c => !!c.closed === showClosed)) groups.set(c.folder, [...(groups.get(c.folder) || []), c]);
+  for (const [folder, chats] of groups) {
+    const h = document.createElement('div');
+    h.className = 'group';
+    h.innerHTML = `<span>${esc(folderName(folder))}</span>`;
+    const x = document.createElement('button');
+    x.className = 'x'; x.textContent = '×'; x.title = x.ariaLabel = `${folderName(folder)} 닫기 (목록에서만 숨김)`;
+    x.onclick = () => !chats.some(c => runs.has(c)) && close(chats, true);
+    if (!showClosed) h.append(x);
+    $('chats').append(h);
+    for (const c of chats) {
+      const b = document.createElement('button');
+      b.className = 'chat' + (c === current ? ' on' : '') + (runs.has(c) ? ' run' : '');
+      b.textContent = (c.done ? '✓ ' : '') + c.title;
+      b.onclick = () => { if (c.closed) { c.closed = c.closedFolder = false; showClosed = false; save(); } show(c); };
+      // 마우스를 올리면 잘리지 않은 첫 질문을 보여 줌(제목은 40자로 잘려 저장됨)
+      b.dataset.full = (c.items.find(i => i.k === 'me')?.text || c.title).slice(0, 500) + (showClosed ? '\n(눌러서 다시 열기)' : '');
+      const x = document.createElement('button');
+      x.className = 'x'; x.textContent = '×'; x.title = x.ariaLabel = `${c.title} 닫기`;
+      x.onclick = () => !runs.has(c) && close([c]);
+      const row = document.createElement('div');
+      row.className = 'row'; row.append(b);
+      if (!showClosed) row.append(x);
+      $('chats').append(row);
+    }
+  }
+}
+
+// 닫기: 지우지 않고 목록에서만 숨긴다 (Claude 쪽 대화 기록도 그대로 남음)
+function close(list, folder = false) {
+  list.forEach(c => { c.closed = Date.now(); c.closedFolder = folder; });
+  save();
+  if (list.includes(current)) { const next = store.chats.find(c => !c.closed); next ? show(next) : newChat(); }
+  else renderList();
+}
+
+function newChat(folder, light = false) {
+  // 이미 비어 있는 새 대화가 있으면 그걸 다시 쓴다
+  store.chats = store.chats.filter(c => c.items.length);
+  const chat = { title: light ? '가벼운 대화' : '새 대화', light, folder: light ? LIGHT : folder || $('folder').value || '.', sessionId: null, items: [] };
+  store.chats.unshift(chat); save(); show(chat);
+  $('input').focus();
+}
+
+function toolText(b) {
+  const i = b.input || {};
+  return `${b.name}  ${i.command || i.file_path || i.pattern || i.description || i.url || JSON.stringify(i)}`.slice(0, 300);
+}
+
+async function send(prompt) {
+  const chat = current;
+  if (!chat.items.length) { chat.title = prompt.slice(0, 40); $('log').innerHTML = ''; }
+  if (!chat.light) chat.folder = $('folder').value;
+  // 폴더째 닫았던 대화는 그 폴더에서 다시 대화하면 돌아온다
+  store.chats.forEach(c => { if (c.closedFolder && c.folder === chat.folder) c.closed = c.closedFolder = false; });
+  chat.model = $('model').value;
+  chat.done = false;
+  store.chats = [chat, ...store.chats.filter(c => c !== chat)]; // 최근 대화를 맨 위로
+  add({ k: 'me', text: prompt });
+  const run = { aborter: new AbortController(), t0: Date.now(), lastEv: Date.now(), nowDoing: '', perms: [] };
+  runs.set(chat, run);
+  renderList(); controls(); busyTick();
+  let stopped = false;
+  chat.failed = false;
+  try {
+    const res = await fetch('/chat', {
+      method: 'POST', signal: run.aborter.signal, headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ prompt, sessionId: chat.sessionId, folder: chat.folder,
+                             mode: $('mode').value, model: $('model').value, light: !!chat.light, mcp: $('mcp').checked, agents: $('agents').checked, ponytail: $('pt').value,
+                             allow: chat.allow || [] }),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    const reader = res.body.getReader(), dec = new TextDecoder();
+    let buf = '';
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const lines = buf.split('\n'); buf = lines.pop();
+      for (const line of lines) if (line.trim()) handle(chat, run, JSON.parse(line));
+    }
+  } catch (e) {
+    stopped = e.name === 'AbortError';
+    if (!stopped) chat.failed = true;
+    add({ k: 'warn', text: stopped ? '멈췄어요.' : '오류: ' + e.message }, chat);
+  } finally {
+    // 요청 하나가 통째로 끝났을 때 한 번만 알린다 (내가 멈춘 건 알리지 않음)
+    if (!stopped) notify(chat.failed ? '오류로 멈췄어요' : '작업이 다 끝났어요', chat.title, chat !== current);
+    runs.delete(chat);
+    busyTick();
+    current === chat ? show(chat) : renderList();
+  }
+}
+
+// 일하는 중 표시: 걸린 시간, 지금 하는 일, 마지막 소식 뒤 지난 시간 (토큰과 상관없음)
+const mmss = ms => { const s = Math.floor(ms / 1000); return s < 60 ? `${s}초` : `${Math.floor(s / 60)}분 ${s % 60}초`; };
+function busyTick() {
+  const run = runs.get(current);
+  $('busy').hidden = !run;
+  if (!run) return;
+  const now = Date.now(), quiet = now - run.lastEv > 60e3;
+  $('busy').classList.toggle('quiet', quiet);
+  $('busy').textContent = `일하는 중 · ${mmss(now - run.t0)}` + (run.nowDoing ? ` · 지금: ${run.nowDoing}` : ' · 생각하는 중')
+    + (quiet ? ` · ${mmss(now - run.lastEv)}째 새 소식 없음 (오래 걸리는 명령일 수 있어요)` : '');
+}
+setInterval(busyTick, 1000);
+
+let lastPermNote = 0;
+// 창이 뒤에 있을 때만 맥 알림을 띄운다
+// force: 창이 앞에 있어도 다른 대화 일이면 알림
+function notify(title, body, force = false) {
+  if (document.hasFocus() && !force) return;
+  // 맥 앱 안이면 앱이 직접 알림(이름·아이콘이 'Claude 터미널'). 브라우저로 열면 예전처럼 서버가 osascript로.
+  const app = window.webkit?.messageHandlers?.notify;
+  if (app) app.postMessage({ title, body });
+  // 서버는 폰(아이메시지)으로도 보냄. 맥 앱 안이면 맥 알림은 위에서 했으니 뺌.
+  fetch('/notify', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title, body, mac: !app }) }).catch(() => {});
+}
+
+// Claude가 허락이 필요한 일을 하려 할 때: 카드를 띄우고 답할 때까지 Claude는 기다린다
+function askPermission(chat, ev) {
+  runs.get(chat).perms.push(ev);
+  if (chat === current) renderPerm(chat, ev);
+  renderList();
+}
+function renderPerm(chat, ev) {
+  const i = ev.input || {};
+  const what = i.command || i.file_path || i.url || i.pattern || JSON.stringify(i, null, 1);
+  const card = document.createElement('div');
+  card.className = 'perm';
+  card.innerHTML = `<b>허락이 필요해요: ${esc(ev.tool)}</b>${ev.description ? `<div class="why">${esc(ev.description)}</div>` : ''}
+    <pre>${esc(String(what).slice(0, 3000))}</pre><div class="btns">
+    <button class="yes">허락</button>
+    ${ev.rule ? `<button class="keep" title="${esc(ev.rule)}">이 대화에서 계속 허락</button>` : ''}
+    <button class="no">거절</button></div>`;
+  const answer = async (allow, keep) => {
+    card.querySelectorAll('button').forEach(b => b.disabled = true);
+    if (keep && ev.rule) { chat.allow = [...new Set([...(chat.allow || []), ev.rule])]; save(); }
+    try {
+      const res = await fetch('/perm', { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ id: ev.id, allow }) });
+      if (!res.ok) throw new Error((await res.json()).error);
+      card.remove();
+      const p = runs.get(chat)?.perms; if (p) p.splice(p.indexOf(ev), 1);
+      add({ k: 'tool', text: `${allow ? (keep ? '계속 허락함' : '허락함') : '거절함'}: ${ev.tool}  ${String(what).slice(0, 200)}` }, chat);
+      renderList();
+    } catch (e) { card.querySelector('.btns').textContent = '보내지 못했어요: ' + e.message; }
+  };
+  card.querySelector('.yes').onclick = () => answer(true, false);
+  card.querySelector('.no').onclick = () => answer(false, false);
+  card.querySelector('.keep')?.addEventListener('click', () => answer(true, true));
+  $('log').append(card);
+  $('log').scrollTop = $('log').scrollHeight;
+  card.querySelector('.yes').focus();
+}
+
+function handle(chat, run, ev) {
+  if (ev.session_id && !chat.sessionId) { chat.sessionId = ev.session_id; save(); if (chat === current) { $('folder').disabled = true; applyInfo(); } }
+  run.lastEv = Date.now();
+  if (ev.type === 'user') run.nowDoing = ''; // 도구가 끝남
+  if (ev.type === 'assistant') {
+    for (const b of ev.message.content || []) {
+      if (b.type === 'tool_use') run.nowDoing = toolText(b).slice(0, 80);
+      if (b.type === 'text' && b.text.trim()) add({ k: 'ai', text: b.text }, chat);
+      if (b.type === 'tool_use') add({ k: 'tool', text: toolText(b) }, chat);
+    }
+  } else if (ev.type === 'perm') {
+    askPermission(chat, ev);
+    // 허락 카드가 연달아 와도 알림은 1분에 한 번만
+    if (Date.now() - lastPermNote > 60e3) { lastPermNote = Date.now(); notify('허락이 필요해요', `${chat.title}: ${ev.tool}`, chat !== current); }
+  }
+  else if (ev.type === 'rate_limit_event') fromEvent(ev.rate_limit_info);
+  else if (ev.type === 'result') {
+    run.nowDoing = '백그라운드 작업이 끝나길 기다리는 중'; // 답은 왔지만 뒤에서 도는 명령이 남은 경우
+    const u = ev.usage || {};
+    const input = (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0);
+    // 도구를 여러 번 쓰면 usage는 합계라서, 대화 길이는 마지막 한 번의 입력으로 본다
+    const last = (ev.usage?.iterations || []).at(-1);
+    chat.lastInput = last ? (last.input_tokens || 0) + (last.cache_creation_input_tokens || 0) + (last.cache_read_input_tokens || 0) : input;
+    add({ k: 'meta', text: `입력 ${input.toLocaleString()} 토큰 (새로 ${(u.cache_creation_input_tokens || 0).toLocaleString()}) · 출력 ${(u.output_tokens || 0).toLocaleString()} · $${(ev.total_cost_usd || 0).toFixed(3)}` }, chat);
+    if (ev.permission_denials?.length)
+      add({ k: 'warn', text: `거절했거나 허락받지 못한 일 ${ev.permission_denials.length}개: ` +
+        ev.permission_denials.map(d => d.tool_name).join(', ') }, chat);
+    if (ev.is_error) add({ k: 'warn', text: ev.result || '오류가 났어요.' }, chat);
+    if (ev.is_error) chat.failed = true;
+  } else if (ev.type === 'error') add({ k: 'warn', text: '오류: ' + ev.message }, chat);
+}
+
+$('form').onsubmit = e => {
+  e.preventDefault();
+  if (runs.has(current)) { runs.get(current).aborter.abort(); return; }
+  const p = $('input').value.trim();
+  if (!p) return;
+  $('input').value = ''; $('input').style.height = '';
+  send(p);
+};
+$('input').onkeydown = e => {
+  if (!$('cmds').hidden && !e.isComposing) {
+    const n = $('cmds').children.length;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); cmdIdx = (cmdIdx + (e.key === 'ArrowDown' ? 1 : n - 1)) % n; updateCmds(); return; }
+    if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pickCmd($('cmds').children[cmdIdx].dataset.c); return; }
+    if (e.key === 'Escape') { e.preventDefault(); $('cmds').hidden = true; $('tip').hidden = true; return; }
+  }
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('form').requestSubmit(); }
+};
+$('input').oninput = e => { e.target.style.height = ''; e.target.style.height = e.target.scrollHeight + 'px'; cmdIdx = 0; updateCmds(); };
+$('input').onblur = () => { $('cmds').hidden = true; $('tip').hidden = true; };
+$('newBtn').onclick = () => newChat();
+$('lightBtn').onclick = () => newChat(null, true);
+$('wrapBtn').onclick = $('hintBtn').onclick = wrapUp;
+$('usage').onclick = loadUsage;
+// 허락 방식: 처음 쓰는 사람은 '물어보고 함'. 바꾸면 기억.
+$('mode').value = store.mode || 'default';
+$('mode').onchange = () => { store.mode = $('mode').value; save(); };
+$('pt').onchange = () => { current.ponytail = store.ponytail = $('pt').value; save(); }; // 마지막 선택을 다음 새 대화에도 씀
+$('agents').onchange = () => {
+  current.agents = $('agents').checked;
+  (store.agentsByFolder ||= {})[current.folder] = current.agents; // 폴더마다 마지막 선택을 기억
+  save();
+};
+// 대화 제목 말풍선: 맥 앱(WKWebView)은 title 말풍선을 안 띄워서 직접 그린다. 사이드바 밖(오른쪽)에 떠서 목록은 안 움직임.
+let tipT = null;
+$('chats').addEventListener('mouseover', e => {
+  const b = e.target.closest('button.chat'); if (!b?.dataset.full) return;
+  clearTimeout(tipT);
+  tipT = setTimeout(() => {
+    const r = b.getBoundingClientRect(), t = $('tip');
+    t.textContent = b.dataset.full; t.hidden = false;
+    t.style.left = b.closest('aside').getBoundingClientRect().right + 8 + 'px';
+    t.style.top = Math.min(r.top, innerHeight - t.offsetHeight - 8) + 'px';
+  }, 400);
+});
+$('chats').addEventListener('mouseout', e => { if (!e.relatedTarget?.closest?.('button.chat') || e.relatedTarget.closest('button.chat') !== e.target.closest('button.chat')) { clearTimeout(tipT); $('tip').hidden = true; } });
+$('chats').addEventListener('scroll', () => { $('tip').hidden = true; });
+// ▸ 누르면 MCP·에이전트 스위치를 옆으로 펼침. 펼침 상태는 기억.
+function setMore(open) { $('checks').hidden = !open; $('moreBtn').setAttribute('aria-expanded', open); }
+setMore(!!store.moreOpen);
+$('moreBtn').onclick = () => { store.moreOpen = $('checks').hidden; setMore(store.moreOpen); save(); };
+$('mcp').onchange = () => {
+  current.mcp = $('mcp').checked;
+  (store.mcpByFolder ||= {})[current.folder] = current.mcp; // 폴더마다 마지막 선택을 기억
+  save();
+};
+
+// ---- 플러그인 창 ----
+let pluginData = null;
+const extra = p => [p.skills && `스킬 ${p.skills}개`, p.commands && `명령 ${p.commands}개`, p.hooks && '훅 있음(매번 실행)'].filter(Boolean).join(' · ');
+function renderPlugins() {
+  const scope = $('pluginScope').value; // '' = 모든 폴더
+  const rows = [];
+  for (const p of pluginData.mine) {
+    const f = scope ? p.inFolder[scope] : p;
+    if (!f) continue; // 다른 폴더 전용 플러그인
+    const buttons = !scope && p.project ? `<span class="tag">${esc(p.project)} 폴더 전용</span>`
+      : `${scope && f.override !== null && !p.project ? '<span class="tag">이 폴더만</span> ' : ''}<button class="act ${f.on ? 'on' : ''}" data-id="${esc(p.id)}" data-v="${!f.on}">${f.on ? '켜짐' : '꺼짐'}</button>`;
+    rows.push(`<div class="plug"><div class="top"><strong>${esc(p.name)}</strong><span class="sp"></span>${buttons}</div>
+      <p>${esc(p.description)}</p>${extra(p) ? `<p>${extra(p)}</p>` : ''}</div>`);
+  }
+  $('pluginList').innerHTML = rows.join('') || '설치된 플러그인이 없어요.';
+  $('desktopList').innerHTML = pluginData.desktop.map(p => `<div class="plug"><div class="top"><strong>${esc(p.name)}</strong>
+    <span class="tag ${p.on ? 'on' : ''}">${p.on ? '켜짐' : '꺼짐'}</span></div><p>${esc(p.description)}</p>
+    <p>${[p.skills && `스킬 ${p.skills}개`, p.mcp.length && `외부 연결: ${esc(p.mcp.join(', '))}`].filter(Boolean).join(' · ')}</p></div>`).join('')
+    || '없어요.';
+}
+$('pluginList').onclick = async e => {
+  const b = e.target.closest('button[data-id]');
+  if (!b) return;
+  b.disabled = true;
+  const folder = $('pluginScope').value || null;
+  try {
+    const res = await fetch('/plugins/set', { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id: b.dataset.id, folder, value: JSON.parse(b.dataset.v) }) });
+    const r = await res.json();
+    if (!res.ok) throw new Error(r.error);
+    pluginData = r; renderPlugins();
+    for (const k in info) delete info[k]; // 플러그인이 바뀌면 / 명령·ponytail 상태를 다시 받는다
+    loadInfo();
+  } catch (err) { b.disabled = false; $('pluginList').insertAdjacentHTML('afterbegin', `<p class="warn">못 바꿨어요: ${esc(err.message)}</p>`); }
+};
+$('pluginScope').onchange = renderPlugins;
+$('pluginsClose').onclick = () => $('plugins').close();
+$('closedBtn').onclick = () => { showClosed = !showClosed; renderList(); };
+$('pluginsBtn').onclick = async () => {
+  $('pluginList').textContent = '불러오는 중…'; $('desktopList').textContent = '';
+  const dirs = [...$('folder').options].map(o => o.value).filter(v => v !== '.');
+  $('pluginScope').innerHTML = '<option value="">모든 폴더</option>' + dirs.map(v => `<option value="${esc(v)}">${esc(v)}</option>`).join('');
+  $('pluginScope').value = !current?.light && dirs.includes(current?.folder) ? current.folder : ''; // 지금 대화의 폴더부터 보여 줌
+  $('plugins').showModal();
+  try { pluginData = await (await fetch('/plugins')).json(); renderPlugins(); }
+  catch (e) { $('pluginList').textContent = '목록을 못 읽었어요: ' + e.message; }
+};
+// 설정 창(맥 메뉴 ⌘,): 테마는 바로 적용·기억, 계정·MCP는 서버가 claude 명령으로 읽음(토큰 0)
+const applyTheme = t => { t ? document.documentElement.dataset.theme = t : delete document.documentElement.dataset.theme; };
+applyTheme(localStorage.getItem('claude-chat-theme') || '');
+$('theme').onchange = () => { localStorage.setItem('claude-chat-theme', $('theme').value); applyTheme($('theme').value); };
+$('settingsClose').onclick = () => $('settings').close();
+$('setRootBtn').onclick = () => window.webkit.messageHandlers.chooseRoot.postMessage(1);
+async function showSettings() {
+  $('theme').value = localStorage.getItem('claude-chat-theme') || '';
+  const app = !!window.webkit?.messageHandlers?.chooseRoot;
+  $('setRootBtn').hidden = !app; if (!app) $('setRootNote').textContent = '브라우저로 열었을 때는 서버를 CHAT_ROOT=폴더 로 켜서 바꿔요.';
+  if (!$('settings').open) $('settings').showModal();
+  $('setAccount').textContent = $('setMcp').textContent = '불러오는 중…';
+  try {
+    const d = await (await fetch('/settings')).json(), a = d.account;
+    $('setRoot').textContent = d.root;
+    $('setImsgBox').hidden = !d.imessage;
+    if (d.imessage) { $('setImsgOn').checked = d.imessage.on; $('setImsgTo').value = d.imessage.to; }
+    $('setAccount').innerHTML = a.loggedIn
+      ? `${esc(a.email || '?')} · ${esc(a.plan || a.method || '')}${a.expires ? ` · 로그인 만료 ${esc(new Date(a.expires).toLocaleDateString())}` : ''}`
+      : '<span class="bad">로그인 안 됨</span>';
+    $('setMcp').innerHTML = d.mcp.length ? d.mcp.map(m => `<div class="row"><span class="${m.ok ? 'ok' : 'bad'}">●</span> <strong>${esc(m.name)}</strong> <code title="${esc(m.url)}">${esc(m.url)}</code> ${m.ok ? '연결됨' : esc(m.status)}</div>`).join('') : '연결된 MCP 없음';
+  } catch (e) { $('setAccount').textContent = '못 읽었어요: ' + e.message; $('setMcp').textContent = ''; }
+}
+// 켜고 끄기·주소 저장은 같은 서버 호출. 실패하면 이유를 안내 칸에 보이고 체크를 되돌림
+async function saveImsg() {
+  const on = $('setImsgOn').checked;
+  const r = await fetch('/settings/imessage', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on, to: $('setImsgTo').value }) });
+  const d = await r.json();
+  if (!r.ok) { $('setImsgOn').checked = !on; $('setImsgNote').textContent = d.error; return; }
+  $('setImsgOn').checked = d.on; $('setImsgNote').textContent = d.on ? '켜짐. 맥 알림이 뜰 때 폰으로도 가요.' : '꺼짐.';
+}
+$('setImsgOn').onchange = $('setImsgSave').onclick = () => saveImsg().catch(e => { $('setImsgNote').textContent = '저장 못 했어요: ' + e.message; });
+$('tokensClose').onclick = () => $('tokens').close();
+// 토큰 창 말풍선: 창(dialog)이 맨 위 층이라 #tip은 가려져서 창 안에 따로 둠
+$('tokBody').addEventListener('mouseover', e => {
+  const el = e.target.closest('[data-tip]'), t = $('tokTip'); if (!el) { t.hidden = true; return; }
+  const r = el.getBoundingClientRect(); t.textContent = el.dataset.tip; t.hidden = false;
+  t.style.left = Math.max(8, Math.min(r.left, innerWidth - t.offsetWidth - 8)) + 'px';
+  t.style.top = (r.top - t.offsetHeight - 6 < 8 ? r.bottom + 6 : r.top - t.offsetHeight - 6) + 'px';
+});
+$('tokBody').addEventListener('mouseleave', () => { $('tokTip').hidden = true; });
+// 노트: 폴더마다 한 장(dev 전체 포함). 칠 때마다 저장. '모두 보기'는 읽기만
+const noteKey = f => f === '.' ? 'claude-chat-note' : 'claude-chat-note:' + f; // dev 노트는 예전 공통 노트 자리를 그대로 씀
+const ALL = '//all'; // 폴더 이름엔 / 가 없어 안 겹침
+const folderLabel = f => f === '.' ? 'dev (전체)' : f;
+function loadNote() {
+  const v = $('noteScope').value, t = $('noteText');
+  t.readOnly = v === ALL;
+  t.value = v !== ALL ? localStorage.getItem(noteKey(v)) || '' :
+    [...$('folder').options].map(o => [o.value, folderLabel(o.value)])
+      .map(([f, name]) => [name, (localStorage.getItem(noteKey(f)) || '').trim()])
+      .filter(([, txt]) => txt).map(([name, txt]) => `■ ${name}\n${txt}`).join('\n\n') || '아직 적은 노트가 없어요.';
+}
+$('noteText').oninput = () => { if ($('noteScope').value !== ALL) localStorage.setItem(noteKey($('noteScope').value), $('noteText').value); };
+$('noteScope').onchange = loadNote;
+// 폴더 대화면 그 폴더 노트, 가벼운 대화는 dev 노트
+function noteFollow() {
+  const f = current && !current.light ? current.folder : '.';
+  $('noteScope').value = f; if ($('noteScope').value !== f) $('noteScope').value = '.';
+  loadNote();
+}
+// 맥 메뉴 보기 → 노트(⌘J)가 부름. 열 때 지금 폴더 노트로
+function toggleNote(on = !$('note').classList.contains('open')) {
+  if (on) {
+    const dirs = [...$('folder').options].map(o => o.value);
+    $('noteScope').innerHTML = `${dirs.map(f => `<option value="${esc(f)}">${esc(folderLabel(f))}</option>`).join('')}<option value="${ALL}">모두 보기</option>`;
+    noteFollow();
+  }
+  $('note').classList.toggle('open', on); $('note').inert = !on;
+  on ? $('noteText').focus() : $('input').focus();
+}
+$('noteClose').onclick = () => toggleNote(false);
+$('note').onkeydown = e => { if (e.key === 'Escape') toggleNote(false); };
+// 메뉴 보기 → 토큰 사용량. 대화 기록 파일만 읽어서 토큰을 쓰지 않음
+const fmt = n => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'K' : String(n);
+async function showTokens() {
+  $('tokBody').textContent = '불러오는 중…'; if (!$('tokens').open) $('tokens').showModal();
+  try {
+    const d = await (await fetch('/tokens')).json(), max = Math.max(1, ...d.days.map(x => x.input + x.output));
+    const rows = l => l.map(x => `<tr><td>${esc(x.name)}</td><td>${fmt(x.input)}</td><td>${fmt(x.cache)}</td><td>${fmt(x.output)}</td></tr>`).join('');
+    const head = '<tr><th></th><th>새 입력</th><th>캐시 읽기</th><th>출력</th></tr>';
+    const td = d.today, hmax = Math.max(1, ...td.hours.map(x => x.input + x.output)), hh = h => String(h).padStart(2, '0');
+    const tip = s => `data-tip="${esc(s)}"`;
+    $('tokBody').innerHTML =
+      `<h4>오늘 시간별 (새 입력 + 출력)</h4>
+      <div class="bars hours">${td.hours.map((x, h) => `<div ${tip(`${hh(h)}시: 새 입력 ${fmt(x.input)} · 캐시 읽기 ${fmt(x.cache)} · 출력 ${fmt(x.output)}`)}><i style="height:${Math.round((x.input + x.output) / hmax * 60)}px"></i>${h % 3 ? '' : hh(h)}</div>`).join('')}</div>
+      <h4>오늘 많이 쓴 메시지 ${td.msgs.length}개</h4>
+      ${td.msgs.length ? `<table><tr><th>시각</th><th class="msg">폴더</th><th class="msg">메시지</th><th>호출</th><th>새 입력</th><th>캐시 읽기</th><th>출력</th></tr>${td.msgs.map(m => `<tr><td>${new Date(m.t).toTimeString().slice(0, 5)}</td><td class="msg">${esc(m.name)}</td><td class="msg" ${tip(m.text)}>${esc(m.text)}</td><td>${m.calls}</td><td>${fmt(m.input)}</td><td>${fmt(m.cache)}</td><td>${fmt(m.output)}</td></tr>`).join('')}</table>
+      <p class="note">'호출'은 그 메시지 하나에 답하려고 Claude를 부른 횟수예요(도구를 쓸 때마다 한 번). 호출이 많을수록 앞 내용을 여러 번 다시 읽어요.</p>` : '<p class="note">오늘은 아직 없어요.</p>'}
+      <h4>최근 7일</h4>
+      <p class="note">대화 ${d.total.sessions}개 · 새 입력 ${fmt(d.total.input)} · 캐시 읽기 ${fmt(d.total.cache)} · 출력 ${fmt(d.total.output)}<br>
+        '새 입력'은 매번 새로 보낸 양, '캐시 읽기'는 앞 내용을 다시 읽은 양(싸게 계산됨), 출력은 Claude가 쓴 양이에요.</p>
+      <div class="bars">${d.days.map(x => `<div ${tip(`${x.d}: 새 입력 ${fmt(x.input)} · 캐시 읽기 ${fmt(x.cache)} · 출력 ${fmt(x.output)}`)}>${fmt(x.input + x.output)}<i style="height:${Math.round((x.input + x.output) / max * 60)}px"></i>${x.d.slice(5)}</div>`).join('')}</div>
+      <h4>폴더별</h4><table>${head}${rows(d.folders)}</table>
+      <h4>많이 쓴 대화 5개</h4><table>${head}${rows(d.sessions.map(x => ({ ...x, name: `${x.name} (${x.turns}턴)` })))}</table>
+      <h4>낭비로 보이는 것</h4>
+      <ul><li>길어진 대화가 다시 읽은 양 (6만 토큰 넘는 부분): ${fmt(d.waste.long)}</li>
+      <li>중간에 캐시를 새로 쓴 양: ${fmt(d.waste.miss)}</li>
+      <li>짧게 끝난 폴더 대화의 기본 입력: ${fmt(d.waste.short)}</li></ul>
+      <p class="note">규칙으로 짐작한 값이라 정확한 진단은 아니에요.</p>
+      <h4>줄이는 팁</h4><ul>${d.tips.map(t => `<li>${esc(t)}</li>`).join('')}</ul>`;
+  } catch (e) { $('tokBody').textContent = '못 읽었어요: ' + e.message; }
+}
+loadUsage();
+$('folder').onchange = () => { if (!current.sessionId && !current.light) { current.folder = $('folder').value; save(); renderList(); loadInfo(); if ($('note').classList.contains('open')) noteFollow(); } };
+
+fetch('/folders').then(r => r.json()).then(list => {
+  $('folder').innerHTML = list.map(f => `<option value="${esc(f)}">${f === '.' ? 'dev (전체)' : esc(f)}</option>`).join('');
+  const first = store.chats.find(c => !c.closed);
+  first ? show(first) : newChat();
+});
+</script>
+</body>
+</html>
